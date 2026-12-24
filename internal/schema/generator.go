@@ -79,22 +79,17 @@ func (g *Generator) generateObject(t reflect.Type) map[string]interface{} {
 		}
 
 		fieldName := getFieldName(field, jsonTag)
-		if fieldName == "" {
-			continue
-		}
-
-		// Check if field is required
-		schemaTag := field.Tag.Get("schema")
-		if strings.Contains(schemaTag, "required") || !strings.Contains(jsonTag, "omitempty") {
-			required = append(required, fieldName)
-		}
+		// OpenAI Strict Mode requires all properties to be listed in required
+		required = append(required, fieldName)
 
 		// Generate field schema
 		fieldSchema := g.generateFieldSchema(field)
 
-		// Add description if present
-		if desc := field.Tag.Get("description"); desc != "" {
-			fieldSchema["description"] = desc
+		schemaTag := field.Tag.Get("schema")
+		isOptional := !strings.Contains(schemaTag, "required") &&
+			(strings.Contains(jsonTag, "omitempty") || field.Type.Kind() == reflect.Ptr)
+		if isOptional {
+			makeNullable(fieldSchema)
 		}
 
 		// Parse schema tag for additional constraints
@@ -232,4 +227,13 @@ func getFieldName(field reflect.StructField, jsonTag string) string {
 	}
 
 	return name
+}
+
+func makeNullable(fieldSchema map[string]interface{}) {
+	switch t := fieldSchema["type"].(type) {
+	case string:
+		fieldSchema["type"] = []string{t, "null"}
+	case []string:
+		fieldSchema["type"] = append(t, "null")
+	}
 }
